@@ -112,6 +112,69 @@ export function renderEntriesList(container) {
     }
     
     /**
+     * Update a single entry in the list without full re-render.
+     * Preserves audio playback state by doing targeted DOM update.
+     * @param {Object} updatedEntry
+     */
+    function updateEntry(updatedEntry) {
+        console.log('EntriesList.updateEntry called with:', updatedEntry.id, 'status:', updatedEntry.status);
+        
+        // Update in-memory entries array
+        const index = entries.findIndex(e => e.id === updatedEntry.id);
+        if (index === -1) {
+            console.log('Entry not found in list, refreshing...');
+            // Entry not found, might be new - just refresh
+            loadEntries();
+            return;
+        }
+        
+        console.log('Found entry at index:', index, 'old status:', entries[index].status);
+        entries[index] = { ...entries[index], ...updatedEntry };
+        
+        // Find the card in DOM and update it in place
+        const card = container.querySelector(`[data-entry-id="${updatedEntry.id}"]`);
+        if (!card) {
+            console.log('Card not found in DOM, doing full render');
+            // Card not found, do full refresh
+            render();
+            return;
+        }
+        
+        // Check if audio is currently playing (don't interrupt)
+        const audio = card.querySelector('audio');
+        const isPlaying = audio && !audio.paused;
+        const currentTime = audio ? audio.currentTime : 0;
+        
+        // Update card content
+        const tempDiv = document.createElement('div');
+        tempDiv.innerHTML = renderEntryCard(entries[index], handleDelete, handleUpdate);
+        const newCard = tempDiv.firstElementChild;
+        
+        // Preserve audio state if playing
+        if (isPlaying) {
+            const newAudio = newCard.querySelector('audio');
+            if (newAudio && audio) {
+                // Replace card but restore audio state after
+                card.replaceWith(newCard);
+                const restoredAudio = container.querySelector(`[data-entry-id="${updatedEntry.id}"] audio`);
+                if (restoredAudio) {
+                    restoredAudio.currentTime = currentTime;
+                    restoredAudio.play().catch(() => {});
+                }
+            } else {
+                card.replaceWith(newCard);
+            }
+        } else {
+            card.replaceWith(newCard);
+        }
+        
+        // Re-setup handlers for the new card
+        setupEntryCardHandlers(handleDelete, handleUpdate);
+        
+        console.log(`EntriesList: Updated entry ${updatedEntry.id} in place`);
+    }
+    
+    /**
      * Add new entry to list
      * @param {Object} newEntry
      */
@@ -126,7 +189,8 @@ export function renderEntriesList(container) {
     // Return API for external control
     return {
         refresh: loadEntries,
-        addEntry
+        addEntry,
+        updateEntry
     };
 }
 

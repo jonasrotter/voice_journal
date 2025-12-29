@@ -5,13 +5,14 @@
 
 import { registerRoutes, initRouter, navigateTo, getCurrentPath } from './router.js';
 import { initAuthState, subscribeAuthState, isLoggedIn, getUser } from './auth/state.js';
-import { isAuthenticated } from './api/client.js';
+import { isAuthenticated, getToken } from './api/client.js';
 import { renderLoginForm } from './auth/Login.js';
 import { renderHeader } from './components/Header.js';
 import { renderRecordingPanel } from './recording/RecordingPanel.js';
 import { renderEntriesList, pollEntryUpdates } from './entries/EntriesList.js';
 import { renderSettings } from './settings/Settings.js';
 import { showToast } from './components/toast.js';
+import { connect as wsConnect, disconnect as wsDisconnect, onEntryUpdate, onConnectionChange } from './api/websocket.js';
 
 const app = document.getElementById('app');
 let entriesList = null;
@@ -47,7 +48,13 @@ function renderHomePage() {
     
     entriesList = renderEntriesList(document.getElementById('entries-container'));
     
-    // Start polling for updates
+    // Connect WebSocket for real-time updates
+    const token = getToken();
+    if (token) {
+        wsConnect(token);
+    }
+    
+    // Start polling for updates (fallback if WebSocket disconnects)
     if (stopPolling) stopPolling();
     stopPolling = pollEntryUpdates((entries) => {
         // Check for any processing entries that completed
@@ -69,6 +76,9 @@ function renderLoginPage() {
         stopPolling();
         stopPolling = null;
     }
+    
+    // Disconnect WebSocket on logout
+    wsDisconnect();
     
     renderLoginForm(app);
 }
@@ -95,6 +105,28 @@ async function init() {
             <div class="spinner"></div>
         </div>
     `;
+    
+    // Setup WebSocket entry update handler
+    onEntryUpdate((entry) => {
+        console.log('Received entry update via WebSocket:', entry.id, 'status:', entry.status);
+        if (entriesList && entriesList.updateEntry) {
+            console.log('Updating entry in list...');
+            entriesList.updateEntry(entry);
+            showToast('Entry processed!', 'success');
+        } else {
+            console.warn('Cannot update entry - entriesList not available:', { entriesList });
+        }
+    });
+    
+    // Setup WebSocket connection change handler
+    onConnectionChange((connected) => {
+        // Connection status changed - could show indicator if desired
+    });
+    
+    // Cleanup WebSocket on page unload
+    window.addEventListener('beforeunload', () => {
+        wsDisconnect();
+    });
     
     // Try to restore auth state
     const authenticated = await initAuthState();

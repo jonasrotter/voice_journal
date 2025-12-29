@@ -1,4 +1,5 @@
 """Main FastAPI application."""
+import asyncio
 import os
 from dotenv import load_dotenv
 
@@ -15,6 +16,8 @@ from api.db.database import init_db
 from api.auth.router import router as auth_router
 from api.users.router import router as users_router
 from api.entries.router import router as entries_router
+from api.websocket.router import router as ws_router
+from api.websocket.broadcast import set_event_loop
 
 # Get settings after dotenv is loaded
 settings = get_settings()
@@ -55,6 +58,9 @@ async def startup_event():
     """Initialize database tables on startup."""
     init_db()
     
+    # Set event loop for WebSocket broadcast from background tasks
+    set_event_loop(asyncio.get_running_loop())
+    
     # Create uploads directory
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
@@ -70,6 +76,7 @@ async def health_check():
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(users_router, prefix="/api/v1")
 app.include_router(entries_router, prefix="/api/v1")
+app.include_router(ws_router, prefix="/api/v1")
 
 # Mount static files for audio uploads
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)

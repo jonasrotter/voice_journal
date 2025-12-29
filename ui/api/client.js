@@ -13,7 +13,7 @@ const API_BASE = DEV_PORTS.includes(window.location.port)
  * Get stored auth token
  * @returns {string|null}
  */
-function getToken() {
+export function getToken() {
     return localStorage.getItem('access_token');
 }
 

@@ -17,6 +17,7 @@ from uuid import UUID
 from typing import Optional, Tuple
 
 from api.config import get_settings
+from api.websocket.broadcast import broadcast_entry_update
 
 settings = get_settings()
 from api.entries.schemas import EntryStatus
@@ -290,6 +291,25 @@ def process_entry_background(entry_id: UUID, db_session) -> None:
         entry.emotion = emotion
         entry.status = EntryStatus.PROCESSED
         db.commit()
+        
+        # Refresh entry to get updated values
+        db.refresh(entry)
+        
+        # Broadcast update via WebSocket
+        try:
+            entry_data = {
+                "id": str(entry.id),
+                "audio_url": entry.audio_url,
+                "transcript": entry.transcript,
+                "summary": entry.summary,
+                "emotion": entry.emotion,
+                "status": entry.status.value if hasattr(entry.status, 'value') else str(entry.status),
+                "created_at": entry.created_at.isoformat() if entry.created_at else None,
+            }
+            broadcast_entry_update(entry.user_id, entry_data)
+            logger.info(f"Broadcast entry update for {entry_id} to user {entry.user_id}")
+        except Exception as broadcast_error:
+            logger.warning(f"Failed to broadcast entry update: {broadcast_error}")
         
         logger.info(f"Successfully processed entry {entry_id}: emotion={emotion}")
         
